@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from astrbot.api import AstrBotConfig, logger
+from astrbot.api import AstrBotConfig, ToolSet, logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.provider import ProviderRequest
 from astrbot.api.star import Context, Star, register
@@ -120,10 +120,15 @@ class ToolReplyPlugin(Star):
         if self.config.get("inject_system_prompt", True):
             fragment = self._system_prompt()
             if fragment:
-                req.system_prompt = f"{req.system_prompt}\n\n{fragment}".strip()
+                base = req.system_prompt or ""
+                req.system_prompt = f"{base}\n\n{fragment}".strip()
 
-        if req.func_tool is not None and self._tool is not None:
-            if req.func_tool.get_tool(REPLY_TOOL_NAME) is None:
+        if self._tool is not None:
+            if req.func_tool is None:
+                # The run had no tool set at all; create one so the model can
+                # still deliver its reply through the tool.
+                req.func_tool = ToolSet(tools=[self._tool])
+            elif req.func_tool.get_tool(REPLY_TOOL_NAME) is None:
                 req.func_tool.add_tool(self._tool)
 
     @filter.on_decorating_result()
