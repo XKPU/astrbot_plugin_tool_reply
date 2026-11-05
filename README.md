@@ -52,7 +52,7 @@
 2. `@filter.on_llm_request` 在请求发出前工作：
    - 设置 `event.set_extra("enable_streaming", False)`，`internal.py` 会读取该 extra 覆盖全局流式配置。
    - 把提示词追加到 `req.system_prompt`。
-   - 若 `req.func_tool` 中缺少 `reply_to_user` 则补入，因为 `_plugin_tool_fix` 可能按启用插件列表过滤掉本插件工具。
+   - 若 `req.func_tool` 为空则新建只含 `reply_to_user` 的工具集，缺少该工具时补入，因为 `_plugin_tool_fix` 可能按启用插件列表过滤掉本插件工具。
 3. 工具 handler 逐条 `await event.send(event.plain_result(text))`，并同步维护 `_send_message_to_user_current_session_plain_texts`，使内置回复阶段对相同文本自动去重。
 4. `@filter.on_decorating_result` 在发送前按策略 `event.clear_result()`。结果被清空后 `respond` 阶段因 `result is None` 直接返回，模型直出的文本不会发出。
 
