@@ -1,0 +1,34 @@
+{
+  "suppress_policy": {
+    "description": "直接输出的处理策略",
+    "type": "string",
+    "default": "suppress_after_tool",
+    "options": ["suppress_after_tool", "always_suppress", "never_suppress"],
+    "labels": ["工具已回复时丢弃", "始终丢弃", "从不丢弃"],
+    "hint": "模型不调用工具、直接输出文本时的处理方式。「工具已回复时丢弃」仅在 reply_to_user 已发送过内容时丢弃后续文本，作为工具不可用时的兜底。"
+  },
+  "inject_system_prompt": {
+    "description": "注入系统提示词",
+    "type": "bool",
+    "default": true,
+    "hint": "在每次请求追加一段提示词，要求模型必须通过 reply_to_user 工具输出回复。"
+  },
+  "custom_system_prompt": {
+    "description": "自定义提示词",
+    "type": "text",
+    "default": "",
+    "hint": "留空时使用内置提示词；填写后完全替换内置提示词。"
+  },
+  "disable_streaming": {
+    "description": "关闭流式输出",
+    "type": "bool",
+    "default": true,
+    "hint": "流式模式下模型文本会在生成过程中直接下发，无法被拦截，因此需要关闭。关闭后本插件的请求以整段回复呈现。"
+  },
+  "log_tool_call": {
+    "description": "记录工具调用日志",
+    "type": "bool",
+    "default": false,
+    "hint": "在日志中记录模型调用 reply_to_user 的次数与文本长度，便于排查模型是否绕过工具。"
+  }
+}

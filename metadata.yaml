@@ -1,0 +1,6 @@
+name: astrbot_plugin_tool_reply
+display_name: 工具化回复
+desc: 让模型不直接输出文本，而是调用 reply_to_user 工具把回复内容发送给用户。
+version: v1.0.0
+author: K_PU
+repo: https://github.com/XKPU/astrbot_plugin_tool_reply
