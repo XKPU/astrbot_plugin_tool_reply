@@ -7,9 +7,6 @@
 
 让模型不直接输出文本，而是调用 `reply_to_user` 工具把回复内容发送给用户。
 
-> [!NOTE]
-> 「关闭流式输出」同时是本插件的总开关：设为开启时启用插件，设为关闭时插件完全停用（不注册工具、不注入提示词、不拦截任何输出），行为与未安装本插件一致。之所以把两者合并，是因为流式模式下模型文本在生成过程中就会下发，无法被拦截，插件在开启流式时无法工作。
-
 ## 目录
 
 - [功能](#功能)
@@ -74,4 +71,22 @@ src/tools.py        FunctionTool 定义与 JSON Schema
 
 ## 许可证
 
-[AGPL-3.0](LICENSE)
+本项目基于 **GNU Affero General Public License v3.0 (AGPL-3.0)** 发布。
+
+```
+aastrbot_plugin_tool_reply - 使模型调用工具返回自己想返回的内容
+Copyright (C) 2025 K_PU
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+```
