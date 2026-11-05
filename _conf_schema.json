@@ -1,4 +1,10 @@
 {
+  "disable_streaming": {
+    "description": "总开关（关闭流式输出）",
+    "type": "bool",
+    "default": true,
+    "hint": "本插件的总开关。开启（true）时启用插件，并关闭流式输出：流式模式下模型文本会在生成过程中直接下发，无法被拦截，因此必须关闭。关闭（false）时插件完全停用，不注册工具、不注入提示词、不拦截任何输出，行为与未安装本插件一致。"
+  },
   "suppress_policy": {
     "description": "直接输出的处理策略",
     "type": "string",
@@ -18,12 +24,6 @@
     "type": "text",
     "default": "",
     "hint": "留空时使用内置提示词；填写后完全替换内置提示词。"
-  },
-  "disable_streaming": {
-    "description": "关闭流式输出",
-    "type": "bool",
-    "default": true,
-    "hint": "流式模式下模型文本会在生成过程中直接下发，无法被拦截，因此需要关闭。关闭后本插件的请求以整段回复呈现。"
   },
   "log_tool_call": {
     "description": "记录工具调用日志",

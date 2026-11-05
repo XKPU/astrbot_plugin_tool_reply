@@ -37,9 +37,17 @@ class ToolReplyPlugin(Star):
         self.config = config or {}
         self._tool = None
 
+    def _enabled(self) -> bool:
+        """Return whether the master switch keeps the plugin active."""
+        return bool(self.config.get("disable_streaming", True))
+
     async def initialize(self) -> None:
         manager = self.context.get_llm_tool_manager()
         manager.remove_func(REPLY_TOOL_NAME)
+        self._tool = None
+        if not self._enabled():
+            logger.info("Tool reply is disabled by the master switch; skipped.")
+            return
 
         tools = tool_defs.build_tools()
         for tool in tools:
@@ -112,10 +120,12 @@ class ToolReplyPlugin(Star):
     @filter.on_llm_request()
     async def on_llm_request(self, event: AstrMessageEvent, req: ProviderRequest):
         """Prepare the request so replies can only leave through the tool."""
-        if self.config.get("disable_streaming", True):
-            # Streaming deltas are sent as soon as they are generated, so the
-            # plugin cannot drop them afterwards.
-            event.set_extra("enable_streaming", False)
+        if not self._enabled():
+            return
+
+        # Streaming deltas are sent as soon as they are generated, so the plugin
+        # cannot drop them afterwards. This switch is also the master switch.
+        event.set_extra("enable_streaming", False)
 
         if self.config.get("inject_system_prompt", True):
             fragment = self._system_prompt()
@@ -134,6 +144,9 @@ class ToolReplyPlugin(Star):
     @filter.on_decorating_result()
     async def on_decorating_result(self, event: AstrMessageEvent):
         """Drop the model text that was not delivered through the tool."""
+        if not self._enabled():
+            return
+
         policy = self._policy()
         if policy == POLICY_NEVER:
             return

@@ -8,7 +8,7 @@
 让模型不直接输出文本，而是调用 `reply_to_user` 工具把回复内容发送给用户。
 
 > [!NOTE]
-> 由于流式模式下模型文本在生成过程中就会下发，无法被拦截，本插件在默认配置下会关闭流式输出。若需要流式回复，请在配置中将「关闭流式输出」设为关闭，此时「直接输出的处理策略」对流式内容无效。
+> 「关闭流式输出」同时是本插件的总开关：设为开启时启用插件，设为关闭时插件完全停用（不注册工具、不注入提示词、不拦截任何输出），行为与未安装本插件一致。之所以把两者合并，是因为流式模式下模型文本在生成过程中就会下发，无法被拦截，插件在开启流式时无法工作。
 
 ## 目录
 
@@ -24,10 +24,10 @@
 
 | 功能 | 说明 |
 | --- | --- |
+| 总开关 | 「关闭流式输出」即插件总开关，开启时启用、关闭时完全停用（不注册工具、不注入提示词、不拦截输出） |
 | `reply_to_user` 工具 | 模型通过该工具提交回复文本，每个列表项对应一条独立消息 |
 | 提示词注入 | 在每次 LLM 请求的 System Prompt 末尾追加规则，要求模型必须通过工具回复 |
 | 直接输出拦截 | 在发送前清除模型直接生成的文本，避免与工具发送的内容重复 |
-| 流式关闭 | 请求前设置 `enable_streaming = False`，保证模型文本不会在生成过程中提前下发 |
 | 工具补齐 | 请求前检查 `func_tool` 是否包含 `reply_to_user`，缺失时补入，避免被插件工具过滤剔除 |
 
 ## 快速开始
@@ -40,26 +40,26 @@
 
 | 配置项 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
+| `disable_streaming` | 开关 | 开启 | 插件总开关。开启时启用插件并关闭流式输出；关闭时插件完全停用，行为与未安装本插件一致 |
 | `suppress_policy` | 选项 | `suppress_after_tool` | 直接输出的处理策略：`suppress_after_tool` 仅在本轮已通过工具发送后丢弃；`always_suppress` 始终丢弃 `LLM_RESULT`；`never_suppress` 不处理 |
 | `inject_system_prompt` | 开关 | 开启 | 是否追加要求模型使用工具的提示词 |
 | `custom_system_prompt` | 文本 | 空 | 留空使用内置提示词，填写后完全替换 |
-| `disable_streaming` | 开关 | 开启 | 请求前关闭流式输出，否则模型文本无法被拦截 |
 | `log_tool_call` | 开关 | 关闭 | 记录工具调用与拦截日志，便于排查模型是否绕过工具 |
 
 ## 实现说明
 
-1. `initialize()` 通过 `context.add_llm_tools()` 注册 `reply_to_user`，`terminate()` 中移除，重载插件不会残留旧实例。
-2. `@filter.on_llm_request` 在请求发出前工作：
+1. `initialize()` 先检查总开关：关闭时不注册任何工具并直接返回；开启时通过 `context.add_llm_tools()` 注册 `reply_to_user`，`terminate()` 中移除，重载插件不会残留旧实例。
+2. `@filter.on_llm_request` 在请求发出前工作（总开关关闭时直接返回）：
    - 设置 `event.set_extra("enable_streaming", False)`，`internal.py` 会读取该 extra 覆盖全局流式配置。
    - 把提示词追加到 `req.system_prompt`。
    - 若 `req.func_tool` 为空则新建只含 `reply_to_user` 的工具集，缺少该工具时补入，因为 `_plugin_tool_fix` 可能按启用插件列表过滤掉本插件工具。
 3. 工具 handler 逐条 `await event.send(event.plain_result(text))`，并同步维护 `_send_message_to_user_current_session_plain_texts`，使内置回复阶段对相同文本自动去重。
-4. `@filter.on_decorating_result` 在发送前按策略 `event.clear_result()`。结果被清空后 `respond` 阶段因 `result is None` 直接返回，模型直出的文本不会发出。
+4. `@filter.on_decorating_result`（总开关关闭时直接返回）在发送前按策略 `event.clear_result()`。结果被清空后 `respond` 阶段因 `result is None` 直接返回，模型直出的文本不会发出。
 
 ## 已知限制
 
 - 无法强制模型必须调用工具：`tool_choice` 不在 `ProviderRequest` 上，插件无法从钩子把它设为 `required`，只能依靠提示词与结果拦截约束。
-- 流式模式下无法拦截已经下发的文本，因此默认关闭流式。
+- 流式模式下模型文本一经生成即下发，无法拦截，因此总开关与「关闭流式输出」合并为同一项：要工作就必须关闭流式。
 - 若模型既不调用工具也不产生文本，本轮不会有任何回复。
 
 ## 代码结构
