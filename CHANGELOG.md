@@ -9,4 +9,4 @@
 - `on_decorating_result` 钩子：按策略清除模型直接输出的文本，避免与工具发送的内容重复。
 - 声明式配置：「处理策略」「提示词注入与自定义」「流式开关」「调用日志开关」「回复时 @ 发送人」「回复时引用发送人消息」。
 
-[v1.0.0]: https://github.com/XKPU/astrbot_plugin_openai_image/compare/4c73cdeef896ae1eba77229f59a6054b0b3cba36...v1.0.0
+[v1.0.0]: https://github.com/XKPU/astrbot_plugin_tool_reply/compare/4c73cdeef896ae1eba77229f59a6054b0b3cba36...v1.0.0
