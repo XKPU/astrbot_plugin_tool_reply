@@ -16,9 +16,15 @@ POLICY_VALUES = (POLICY_AFTER_TOOL, POLICY_ALWAYS, POLICY_NEVER)
 DEFAULT_SYSTEM_PROMPT = (
     "[Reply delivery rule]\n"
     f"Every user-visible reply must be delivered by calling the `{REPLY_TOOL_NAME}` "
-    "tool. Text that you output without calling the tool is discarded before it "
-    "reaches the user, so never answer directly.\n"
-    "Put one message bubble per tool call and split long answers into several "
-    "calls. After a call succeeds, do not repeat the same content in your final "
-    "text."
+    "tool. Text that you output directly without calling the tool is discarded "
+    "before it reaches the user.\n"
+    "You can split longer answers into multiple calls. After a call succeeds, do "
+    "not repeat the same content in your final text."
 )
+
+# Direct-output policy default: always drop model text so the model may stay silent.
+DEFAULT_SUPPRESS_POLICY = POLICY_ALWAYS
+
+# Tri-state follow options for the At / quote reply settings.
+FOLLOW_ASTRBOT = "follow"
+TRI_STATE_VALUES = (FOLLOW_ASTRBOT, "on", "off")

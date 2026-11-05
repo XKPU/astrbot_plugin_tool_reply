@@ -3,19 +3,24 @@
 from __future__ import annotations
 
 from astrbot.api import AstrBotConfig, ToolSet, logger
-from astrbot.api.event import AstrMessageEvent, filter
+from astrbot.api.event import AstrMessageEvent, MessageChain, filter
+from astrbot.api.message_components import At, Plain, Reply
+from astrbot.api.platform import MessageType
 from astrbot.api.provider import ProviderRequest
 from astrbot.api.star import Context, Star, register
 
 from .src import tools as tool_defs
 from .src.constants import (
+    DEFAULT_SUPPRESS_POLICY,
     DEFAULT_SYSTEM_PROMPT,
     EXTRA_SENT_COUNT,
+    FOLLOW_ASTRBOT,
     POLICY_AFTER_TOOL,
     POLICY_NEVER,
     POLICY_VALUES,
     REPLY_TOOL_NAME,
     SENT_TEXTS_EXTRA,
+    TRI_STATE_VALUES,
 )
 
 # metadata.yaml overrides the decorator name in the star registry, so lookups
@@ -28,7 +33,7 @@ PLUGIN_VERSION = "1.0.0"
 @register(
     PLUGIN_NAME,
     "K_PU",
-    "让模型不直接输出文本，而是调用 reply_to_user 工具把回复内容发送给用户",
+    "让模型通过调用工具来发送回复内容，而不是直接输出文本",
     PLUGIN_VERSION,
 )
 class ToolReplyPlugin(Star):
@@ -63,8 +68,8 @@ class ToolReplyPlugin(Star):
 
     def _policy(self) -> str:
         """Return the configured policy for direct model output."""
-        policy = self.config.get("suppress_policy", POLICY_AFTER_TOOL)
-        return policy if policy in POLICY_VALUES else POLICY_AFTER_TOOL
+        policy = self.config.get("suppress_policy", DEFAULT_SUPPRESS_POLICY)
+        return policy if policy in POLICY_VALUES else DEFAULT_SUPPRESS_POLICY
 
     def _system_prompt(self) -> str:
         """Return the prompt fragment injected into every LLM request."""
@@ -72,6 +77,39 @@ class ToolReplyPlugin(Star):
         if custom:
             return custom
         return DEFAULT_SYSTEM_PROMPT
+
+    def _follow_astrbot(self, event: AstrMessageEvent, key: str) -> bool:
+        """Read a platform setting from the AstrBot config for this session."""
+        try:
+            setting = self.context.get_config(umo=event.unified_msg_origin)
+        except Exception:  # noqa: BLE001 - fall back to the plain config section
+            setting = None
+        section = setting.get("platform_settings", {}) if setting else {}
+        return bool(section.get(key, False))
+
+    def _tri_state(self, name: str, event: AstrMessageEvent, fallback: str) -> bool:
+        """Resolve a follow/on/off option into a boolean."""
+        value = self.config.get(name, FOLLOW_ASTRBOT)
+        if value not in TRI_STATE_VALUES:
+            value = FOLLOW_ASTRBOT
+        if value == "on":
+            return True
+        if value == "off":
+            return False
+        return self._follow_astrbot(event, fallback)
+
+    def _build_chain(self, event: AstrMessageEvent, text: str) -> MessageChain:
+        """Build the outgoing chain with the configured At / quote decoration."""
+        chain: list = [Plain(text)]
+        if self._tri_state("reply_with_mention", event, "reply_with_mention") and (
+            event.get_message_type() != MessageType.FRIEND_MESSAGE
+        ):
+            chain.insert(0, At(qq=event.get_sender_id(), name=event.get_sender_name()))
+            if isinstance(chain[-1], Plain):
+                chain[-1].text = "\n" + chain[-1].text
+        if self._tri_state("reply_with_quote", event, "reply_with_quote"):
+            chain.insert(0, Reply(id=event.message_obj.message_id))
+        return MessageChain(chain=chain)
 
     async def reply_to_user(
         self, event: AstrMessageEvent, messages: list[str] | str
@@ -98,7 +136,7 @@ class ToolReplyPlugin(Star):
         sent = 0
         for text in texts:
             try:
-                await event.send(event.plain_result(text))
+                await event.send(self._build_chain(event, text))
             except Exception as exc:  # noqa: BLE001 - report send failures to the model
                 logger.error("Failed to send tool reply: %s", exc)
                 return f"Failed to send reply: {exc}"

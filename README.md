@@ -21,11 +21,12 @@
 
 | 功能 | 说明 |
 | --- | --- |
-| 总开关 | 「关闭流式输出」即插件总开关，开启时启用、关闭时完全停用（不注册工具、不注入提示词、不拦截输出） |
+| 总开关 | 「插件开关」开启时启用、关闭时完全停用（不注册工具、不注入提示词、不拦截输出） |
 | `reply_to_user` 工具 | 模型通过该工具提交回复文本，每个列表项对应一条独立消息 |
 | 提示词注入 | 在每次 LLM 请求的 System Prompt 末尾追加规则，要求模型必须通过工具回复 |
-| 直接输出拦截 | 在发送前清除模型直接生成的文本，避免与工具发送的内容重复 |
+| 直接输出拦截 | 在发送前按策略清除模型直接生成的文本，默认「始终丢弃」，模型可不调用工具而不回复 |
 | 工具补齐 | 请求前检查 `func_tool` 是否包含 `reply_to_user`，缺失时补入，避免被插件工具过滤剔除 |
+| @ / 引用 | 发送回复时可按配置 @ 发送人或引用发送人消息，默认跟随 AstrBot 配置 |
 
 ## 快速开始
 
@@ -38,9 +39,11 @@
 | 配置项 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `disable_streaming` | 开关 | 开启 | 插件总开关。开启时启用插件并关闭流式输出；关闭时插件完全停用，行为与未安装本插件一致 |
-| `suppress_policy` | 选项 | `suppress_after_tool` | 直接输出的处理策略：`suppress_after_tool` 仅在本轮已通过工具发送后丢弃；`always_suppress` 始终丢弃 `LLM_RESULT`；`never_suppress` 不处理 |
+| `suppress_policy` | 选项 | `always_suppress` | 直接输出的处理策略：`always_suppress` 始终丢弃 `LLM_RESULT`（模型不调用工具即可不回复）；`suppress_after_tool` 仅在本轮已通过工具发送后丢弃；`never_suppress` 不处理 |
 | `inject_system_prompt` | 开关 | 开启 | 是否追加要求模型使用工具的提示词 |
 | `custom_system_prompt` | 文本 | 空 | 留空使用内置提示词，填写后完全替换 |
+| `reply_with_mention` | 三态 | 跟随 | 回复时 @ 发送人：跟随 AstrBot 配置 / 开 / 关 |
+| `reply_with_quote` | 三态 | 跟随 | 回复时引用发送人消息：跟随 AstrBot 配置 / 开 / 关 |
 | `log_tool_call` | 开关 | 关闭 | 记录工具调用与拦截日志，便于排查模型是否绕过工具 |
 
 ## 实现说明
@@ -50,7 +53,7 @@
    - 设置 `event.set_extra("enable_streaming", False)`，`internal.py` 会读取该 extra 覆盖全局流式配置。
    - 把提示词追加到 `req.system_prompt`。
    - 若 `req.func_tool` 为空则新建只含 `reply_to_user` 的工具集，缺少该工具时补入，因为 `_plugin_tool_fix` 可能按启用插件列表过滤掉本插件工具。
-3. 工具 handler 逐条 `await event.send(event.plain_result(text))`，并同步维护 `_send_message_to_user_current_session_plain_texts`，使内置回复阶段对相同文本自动去重。
+3. 工具 handler 用 `_build_chain` 组装消息链：先按 `reply_with_mention` / `reply_with_quote`（三态，`follow` 时读 `platform_settings`）插入 `At` / `Reply`，再 `await event.send(...)`；同时维护 `_send_message_to_user_current_session_plain_texts` 供内置回复阶段去重。
 4. `@filter.on_decorating_result`（总开关关闭时直接返回）在发送前按策略 `event.clear_result()`。结果被清空后 `respond` 阶段因 `result is None` 直接返回，模型直出的文本不会发出。
 
 ## 已知限制

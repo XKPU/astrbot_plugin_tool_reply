@@ -21,20 +21,16 @@ def build_tools() -> list[FunctionTool]:
         ReplyToUserFunctionTool(
             name=REPLY_TOOL_NAME,
             description=(
-                "Deliver reply text to the user. You MUST use this tool for every "
-                "user-visible answer: text you output directly is discarded. "
-                "Call it once per message bubble; split long answers into several "
-                "calls and keep each message natural."
+                "Send reply text to the user. Every user-visible answer must go "
+                "through this tool; text output directly is discarded. One item per "
+                "message bubble."
             ),
             parameters={
                 "type": "object",
                 "properties": {
                     "messages": {
                         "type": "array",
-                        "description": (
-                            "Reply messages to send, in order. Each item becomes one "
-                            "separate message bubble."
-                        ),
+                        "description": "Reply texts to send, in order.",
                         "items": {"type": "string"},
                         "minItems": 1,
                     }
