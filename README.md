@@ -47,14 +47,14 @@
 | `custom_system_prompt` | 文本 | 空 | 留空使用内置提示词，填写后完全替换 |
 | `reply_with_mention` | 三态 | 跟随 | 回复时 @ 发送人：跟随 AstrBot 配置 / 开 / 关 |
 | `reply_with_quote` | 三态 | 跟随 | 回复时引用发送人消息：跟随 AstrBot 配置 / 开 / 关 |
-| `log_tool_call` | 开关 | 关闭 | 记录工具调用与拦截日志，便于排查模型是否绕过工具 |
+| `log_tool_call` | 开关 | 关闭 | 记录工具调用、拦截日志以及清洗掉的句子，便于排查模型是否绕过工具、清洗是否误伤 |
 
 ## 实现说明
 
 1. `initialize()` 先检查总开关：关闭时不注册任何工具并直接返回；开启时通过 `context.add_llm_tools()` 注册 `reply_to_user`，`terminate()` 中移除，重载插件不会残留旧实例。
 2. `@filter.on_llm_request` 在请求发出前工作（总开关关闭时直接返回）：
    - 设置 `event.set_extra("enable_streaming", False)`，`internal.py` 会读取该 extra 覆盖全局流式配置。
-   - 先按句子清洗 `req.system_prompt`，删除命中规则的「直出 / 必须输出文本」句子，再追加本插件的提示词，因此清洗不会误伤自己注入的片段。
+   - 先按句子清洗 `req.system_prompt`，删除命中规则的「直出 / 必须输出文本」句子，再追加本插件的提示词，因此清洗不会误伤自己注入的片段。规则都要求句子里带有直出、空回复或工具语境的标记，普通指令（如「必须用中文回答」）不会被删；开启日志可看到具体删掉了哪些句子。
    - 把提示词追加到 `req.system_prompt`。
    - 若 `req.func_tool` 为空则新建只含 `reply_to_user` 的工具集，缺少该工具时补入，因为 `_plugin_tool_fix` 可能按启用插件列表过滤掉本插件工具。
 3. 工具 handler 用 `_build_chain` 组装消息链：先按 `reply_with_mention` / `reply_with_quote`（三态，`follow` 时读 `platform_settings`）插入 `At` / `Reply`，再 `await event.send(...)`；同时维护 `_send_message_to_user_current_session_plain_texts` 供内置回复阶段去重。
@@ -63,7 +63,7 @@
 ## 已知限制
 
 - 无法强制模型必须调用工具：`tool_choice` 不在 `ProviderRequest` 上，插件无法从钩子把它设为 `required`，只能依靠提示词与结果拦截约束。
-- 清洗只作用于 `req.system_prompt`，改不到工具描述等处（例如内置 `send_message_to_user` 描述里的「可以直接输出」）；内置规则按语义特征匹配，提示词语义整体变化时需在「清洗规则」里补充正则。
+- 清洗只作用于 `req.system_prompt`，改不到工具描述等处（例如内置 `send_message_to_user` 描述里的「可以直接输出」）；内置规则按语义特征匹配，提示词语义整体变化时需在「清洗规则」里补充正则。若发现误删，可开启 `log_tool_call` 查看被删句子，再修改「清洗规则」或关闭「清洗直出提示词」。
 - 流式模式下模型文本一经生成即下发，无法拦截，因此总开关与「关闭流式输出」合并为同一项：要工作就必须关闭流式。
 - 若模型既不调用工具也不产生文本，本轮不会有任何回复。
 

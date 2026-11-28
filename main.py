@@ -175,12 +175,12 @@ class ToolReplyPlugin(Star):
 
         base = req.system_prompt or ""
         if self.config.get("clean_direct_output_prompt", True):
-            cleaned = strip_direct_output_prompts(base, self._clean_patterns())
-            if cleaned != base and self.config.get("log_tool_call", False):
+            cleaned, removed = strip_direct_output_prompts(base, self._clean_patterns())
+            if removed and self.config.get("log_tool_call", False):
                 logger.info(
-                    "Cleaned direct-output prompts from the system prompt: %s -> %s chars",
-                    len(base),
-                    len(cleaned),
+                    "Cleaned %s direct-output sentence(s): %s",
+                    len(removed),
+                    " | ".join(sentence[:120] for sentence in removed),
                 )
             base = cleaned
         req.system_prompt = base

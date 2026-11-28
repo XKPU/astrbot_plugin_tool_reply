@@ -28,19 +28,30 @@ DEFAULT_SUPPRESS_POLICY = POLICY_ALWAYS
 # directly. They match wording features instead of full sentences, so a prompt
 # rewrite keeps working as long as the meaning survives; users can override the
 # whole list from the plugin config.
+#
+# Every rule keeps a direct-output or empty-reply marker, and the "must answer
+# around tool calls" rule also demands a tool mention in the same sentence.
+# Plain instructions such as "You must answer in Chinese" or "Always reply in a
+# friendly tone" therefore survive.
 DEFAULT_PROMPT_CLEAN_PATTERNS = (
-    r"\bempty\s+response\b",
-    r"\b(?:output|reply|respond|answer)\s+directly\b",
+    # Empty-reply bans.
+    r"\bempty\s+(?:response|repl(?:y|ies)|answer|message)s?\b",
+    r"空(?:回复|响应|消息)",
+    # "Answer the user directly" style.
+    r"\b(?:output|reply|respond|answer)\s+(?:it\s+)?directly\b",
+    r"\bdirectly\s+(?:to\s+the\s+user|in\s+your\s+(?:reply|response|answer))\b",
     r"\bno\s+need\s+to\s+use\s+(?:this|the)\s+tool\b",
-    r"\bprovide\s+a\s+brief\s+explanatory\s+message\b",
-    r"(?:must|need\s+to|have\s+to|should|always|never|必须|需要|务必|总是)"
-    r"[^.;。；\n]{0,100}"
-    r"(?:reply|respond|answer|output|say|explain|summari[sz]e|回复|回答|输出|说明|总结)",
-    r"(?:reply|respond|answer|output|say|explain|summari[sz]e|回复|回答|输出|说明|总结)"
-    r"[^.;。；\n]{0,100}"
-    r"(?:must|need\s+to|have\s+to|should|always|never|必须|需要|务必|总是)",
+    r"\bwithout\s+(?:calling|using)\s+(?:a|any|the)\s+tool\b",
     r"直接(?:输出|回复|回答)",
-    r"无需使用(?:该|此|这个)?工具",
+    r"无需(?:使用|调用)(?:该|此|这个)?工具",
+    # "Must output text around tool calls" style.
+    r"(?=[^.;。；\n]*(?:tool|tools|工具))"
+    r"(?:(?:must|need\s+to|have\s+to|before\s+calling|after\s+the\s+tool|after\s+calling)"
+    r"[^.;。；\n]{0,120}"
+    r"(?:summari[sz]e|explain|message|output|say|说明|总结|解释|输出)"
+    r"|(?:summari[sz]e|explain|message|output|say|说明|总结|解释|输出)"
+    r"[^.;。；\n]{0,120}"
+    r"(?:must|need\s+to|have\s+to|before\s+calling|after\s+the\s+tool|after\s+calling))",
 )
 
 # Tri-state follow options for the At / quote reply settings.
