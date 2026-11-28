@@ -13,6 +13,12 @@
     "labels": ["始终丢弃", "工具已回复时丢弃", "从不丢弃"],
     "hint": "是否丢弃模型输出，即是否返回模型的文本输出，丢弃即不返回模型本身的输出，只返回工具的输出。选「始终丢弃」时模型不调用工具即可完全不回复。"
   },
+  "clean_direct_output_prompt": {
+    "description": "清洗直出提示词",
+    "type": "bool",
+    "default": true,
+    "hint": "按句子过滤 AstrBot 等来源注入的「直接输出」「必须输出文本」类提示词，避免它们与本插件的工具化回复冲突。只匹配语义特征，不绑定具体文案。"
+  },
   "inject_system_prompt": {
     "description": "注入系统提示词",
     "type": "bool",

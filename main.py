@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from astrbot.api import AstrBotConfig, ToolSet, logger
+import copy
+
+from astrbot.api import AstrBotConfig, FunctionTool, ToolSet, logger
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.message_components import At, Plain, Reply
 from astrbot.api.platform import MessageType
@@ -11,6 +13,7 @@ from astrbot.api.star import Context, Star, register
 
 from .src import tools as tool_defs
 from .src.constants import (
+    DEFAULT_PROMPT_CLEAN_PATTERNS,
     DEFAULT_SUPPRESS_POLICY,
     DEFAULT_SYSTEM_PROMPT,
     EXTRA_SENT_COUNT,
@@ -22,12 +25,13 @@ from .src.constants import (
     SENT_TEXTS_EXTRA,
     TRI_STATE_VALUES,
 )
+from .src.prompt_clean import strip_direct_output_prompts
 
 # metadata.yaml overrides the decorator name in the star registry, so lookups
 # must use the metadata name. The version is a fallback for the rare case where
 # the registry entry is unavailable.
 PLUGIN_NAME = "astrbot_plugin_tool_reply"
-PLUGIN_VERSION = "1.0.0"
+PLUGIN_VERSION = "1.1.0"
 
 
 @register(
@@ -77,6 +81,40 @@ class ToolReplyPlugin(Star):
         if custom:
             return custom
         return DEFAULT_SYSTEM_PROMPT
+
+    def _clean_tool_descriptions(self, tool_set: ToolSet) -> ToolSet:
+        """Return a tool set whose descriptions lost their direct-output wording.
+
+        The tool objects live in the global tool manager, so every rewritten
+        tool is a shallow copy; mutating the originals would leak the change
+        into later sessions.
+
+        Args:
+            tool_set: Tool set attached to the current request.
+
+        Returns:
+            A new tool set, sharing untouched tool objects with the input.
+        """
+        tools: list[FunctionTool] = []
+        for tool in tool_set.tools:
+            description = getattr(tool, "description", "") or ""
+            cleaned, removed = strip_direct_output_prompts(
+                description, DEFAULT_PROMPT_CLEAN_PATTERNS
+            )
+            if not removed:
+                tools.append(tool)
+                continue
+            if self.config.get("log_tool_call", False):
+                logger.info(
+                    "Cleaned %s direct-output sentence(s) from tool %s: %s",
+                    len(removed),
+                    tool.name,
+                    " | ".join(sentence[:120] for sentence in removed),
+                )
+            rewritten = copy.copy(tool)
+            rewritten.description = cleaned
+            tools.append(rewritten)
+        return ToolSet(tools=tools)
 
     def _follow_astrbot(self, event: AstrMessageEvent, key: str) -> bool:
         """Read a platform setting from the AstrBot config for this session."""
@@ -165,10 +203,23 @@ class ToolReplyPlugin(Star):
         # cannot drop them afterwards. This switch is also the master switch.
         event.set_extra("enable_streaming", False)
 
+        base = req.system_prompt or ""
+        if self.config.get("clean_direct_output_prompt", True):
+            cleaned, removed = strip_direct_output_prompts(
+                base, DEFAULT_PROMPT_CLEAN_PATTERNS
+            )
+            if removed and self.config.get("log_tool_call", False):
+                logger.info(
+                    "Cleaned %s direct-output sentence(s): %s",
+                    len(removed),
+                    " | ".join(sentence[:120] for sentence in removed),
+                )
+            base = cleaned
+        req.system_prompt = base
+
         if self.config.get("inject_system_prompt", True):
             fragment = self._system_prompt()
             if fragment:
-                base = req.system_prompt or ""
                 req.system_prompt = f"{base}\n\n{fragment}".strip()
 
         if self._tool is not None:
@@ -178,6 +229,13 @@ class ToolReplyPlugin(Star):
                 req.func_tool = ToolSet(tools=[self._tool])
             elif req.func_tool.get_tool(REPLY_TOOL_NAME) is None:
                 req.func_tool.add_tool(self._tool)
+
+        if (
+            self.config.get("clean_direct_output_prompt", True)
+            and req.func_tool is not None
+            and req.func_tool.tools
+        ):
+            req.func_tool = self._clean_tool_descriptions(req.func_tool)
 
     @filter.on_decorating_result()
     async def on_decorating_result(self, event: AstrMessageEvent):
