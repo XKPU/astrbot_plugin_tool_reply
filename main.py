@@ -11,6 +11,7 @@ from astrbot.api.star import Context, Star, register
 
 from .src import tools as tool_defs
 from .src.constants import (
+    DEFAULT_PROMPT_CLEAN_PATTERNS,
     DEFAULT_SUPPRESS_POLICY,
     DEFAULT_SYSTEM_PROMPT,
     EXTRA_SENT_COUNT,
@@ -22,6 +23,7 @@ from .src.constants import (
     SENT_TEXTS_EXTRA,
     TRI_STATE_VALUES,
 )
+from .src.prompt_clean import strip_direct_output_prompts
 
 # metadata.yaml overrides the decorator name in the star registry, so lookups
 # must use the metadata name. The version is a fallback for the rare case where
@@ -77,6 +79,12 @@ class ToolReplyPlugin(Star):
         if custom:
             return custom
         return DEFAULT_SYSTEM_PROMPT
+
+    def _clean_patterns(self) -> tuple[str, ...]:
+        """Return the sentence patterns used to strip direct-output prompts."""
+        raw = str(self.config.get("prompt_clean_patterns", "") or "")
+        custom = tuple(line.strip() for line in raw.splitlines() if line.strip())
+        return custom or DEFAULT_PROMPT_CLEAN_PATTERNS
 
     def _follow_astrbot(self, event: AstrMessageEvent, key: str) -> bool:
         """Read a platform setting from the AstrBot config for this session."""
@@ -165,10 +173,21 @@ class ToolReplyPlugin(Star):
         # cannot drop them afterwards. This switch is also the master switch.
         event.set_extra("enable_streaming", False)
 
+        base = req.system_prompt or ""
+        if self.config.get("clean_direct_output_prompt", True):
+            cleaned = strip_direct_output_prompts(base, self._clean_patterns())
+            if cleaned != base and self.config.get("log_tool_call", False):
+                logger.info(
+                    "Cleaned direct-output prompts from the system prompt: %s -> %s chars",
+                    len(base),
+                    len(cleaned),
+                )
+            base = cleaned
+        req.system_prompt = base
+
         if self.config.get("inject_system_prompt", True):
             fragment = self._system_prompt()
             if fragment:
-                base = req.system_prompt or ""
                 req.system_prompt = f"{base}\n\n{fragment}".strip()
 
         if self._tool is not None:
