@@ -54,6 +54,32 @@ DEFAULT_PROMPT_CLEAN_PATTERNS = (
     r"(?:must|need\s+to|have\s+to|before\s+calling|after\s+the\s+tool|after\s+calling))",
 )
 
+# Config key controlling whether the model may return an empty response.
+ALLOW_EMPTY_OUTPUT_CONFIG = "allow_empty_output"
+
+# Config keys for exposing recent message IDs so the model can quote messages.
+ALLOW_QUOTE_CONFIG = "allow_model_quote"
+RECENT_NON_BOT_COUNT_CONFIG = "quote_recent_non_bot_count"
+DEFAULT_RECENT_NON_BOT_COUNT = 10
+
+# Rules that only remove "never return an empty reply" bans. They are always
+# applied while allow_empty_output is on, even when the broader direct-output
+# cleaning is disabled, because such bans directly contradict an empty reply.
+DEFAULT_EMPTY_OUTPUT_CLEAN_PATTERNS = (
+    # English: empty response / reply / answer / message bans, including
+    # "you MUST NOT return an empty response" and "do not produce an empty answer".
+    r"\bempty\s+(?:response|repl(?:y|ies)|answer|message)s?\b",
+    # "return/reply/produce an empty message/reply/answer/response".
+    r"\b(?:return|returning|reply|replying|respond|responding|produce|producing)"
+    r"\s+(?:with\s+)?(?:an?\s+)?empty\s+(?:message|response|repl(?:y|ies)|answer)s?\b",
+    # Chinese: 空回复 / 空响应 / 空消息.
+    r"空(?:回复|响应|消息)",
+    # Chinese: 不要/禁止 + (返回|回复|输出) ... 空.
+    r"(?:不要|禁止|切勿|不可)(?:返回|回复|输出|给出)[^。；;\n]{0,12}空",
+    # Chinese: 不能/不得 ... 空回复/空响应/空消息.
+    r"(?:不能|不得|不应|不可)[^。；;\n]{0,12}空(?:回复|响应|消息)",
+)
+
 # Tri-state follow options for the At / quote reply settings.
 FOLLOW_ASTRBOT = "follow"
 TRI_STATE_VALUES = (FOLLOW_ASTRBOT, "on", "off")

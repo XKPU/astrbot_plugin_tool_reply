@@ -5,6 +5,24 @@
     "default": true,
     "hint": "开启时将会关闭流式输出（流式状态下模型文本会在生成过程中直接下发，无法拦截）；关闭时插件完全停用，不注册工具、不注入提示词、不拦截任何输出，行为与未安装本插件一致。"
   },
+  "allow_empty_output": {
+    "description": "允许空输出",
+    "type": "bool",
+    "default": true,
+    "hint": "开启时模型可返回空内容表示「本轮不回复」：插件关闭 AstrBot 对空输出的自动重试与备用提供商切换，并清洗 System Prompt 与工具描述中「不得返回空回复」类提示词（如 You MUST NOT return an empty response），避免它们与空回复冲突。关闭时恢复核心默认的空输出重试。"
+  },
+  "allow_model_quote": {
+    "description": "允许模型引用消息",
+    "type": "bool",
+    "default": false,
+    "hint": "开启后，每次请求会把「最近若干条非 BOT 消息及其区间内全部 BOT 消息」的 id / 时间 / 发送者 UID / 内容映射表以临时内容块随用户消息注入，供模型通过 quote_message_id 引用消息。关闭时不注入。"
+  },
+  "quote_recent_non_bot_count": {
+    "description": "映射表包含的最近非 BOT 消息条数",
+    "type": "int",
+    "default": 10,
+    "hint": "「允许模型引用消息」开启时生效。决定映射表取最近多少条非 BOT 消息；这些消息之间的时间区间内的 BOT 消息会全部一并列出（不限制条数）。"
+  },
   "suppress_policy": {
     "description": "直接输出的处理策略",
     "type": "string",
@@ -17,7 +35,7 @@
     "description": "清洗直出提示词",
     "type": "bool",
     "default": true,
-    "hint": "按句子过滤 AstrBot 等来源注入的「直接输出」「必须输出文本」类提示词，避免它们与本插件的工具化回复冲突。只匹配语义特征，不绑定具体文案。"
+    "hint": "按句子过滤 AstrBot 核心自身注入的「直接输出」「必须输出文本」类提示词，范围限核心提示词块与核心工具描述，不触碰用户人设与其他插件、MCP 的文本。只匹配语义特征，不绑定具体文案。"
   },
   "inject_system_prompt": {
     "description": "注入系统提示词",
