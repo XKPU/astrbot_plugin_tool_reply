@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import re
 
 from astrbot.api import AstrBotConfig, FunctionTool, ToolSet, logger
@@ -37,11 +38,60 @@ from .src.prompt_clean import strip_core_prompt_sentences, strip_direct_output_p
 # metadata.yaml overrides the decorator name in the star registry, so lookups
 # must use the metadata name. The version is a fallback for the rare case where
 # the registry entry is unavailable.
-# Inline mention marker: @{N} or {N}, where N indexes the at_uids list.
-_AT_PLACEHOLDER_RE = re.compile(r"@?\{(\d+)\}")
+# Inline mention token: @{"At": "UID"} in message text. The JSON-like shape makes
+# an accidental match in ordinary prose (e-mails, prices, @user names) practically
+# impossible; a candidate that does not parse as such an object stays literal text.
+_AT_TOKEN_RE = re.compile(r"@\{[^{}\n]{1,200}\}")
 
 PLUGIN_NAME = "astrbot_plugin_tool_reply"
 PLUGIN_VERSION = "1.2.0"
+
+
+def _parse_at_token(token: str) -> str | None:
+    """Return the UID of an @{"At": "UID"} token, or None if it is not one.
+
+    Args:
+        token: Text matched by _AT_TOKEN_RE, including the leading @ and braces.
+
+    Returns:
+        The stripped UID string, or None when the token is not a valid mention.
+    """
+    inner = token[2:-1].strip()
+    # Tolerate Chinese-IME punctuation (curly quotes, full-width colon).
+    inner = (
+        inner.replace("\u201c", '"')
+        .replace("\u201d", '"')
+        .replace("\u2018", "'")
+        .replace("\u2019", "'")
+        .replace("\uff1a", ":")
+    )
+    try:
+        data = json.loads("{" + inner + "}")
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(data, dict) or len(data) != 1:
+        return None
+    uid = data.get("At")
+    if isinstance(uid, bool) or not isinstance(uid, (str, int)):
+        return None
+    return str(uid).strip() or None
+
+
+def _strip_at_tokens(text: str) -> str:
+    """Remove every valid @{"At": "UID"} token from text.
+
+    Args:
+        text: Message text that may contain mention tokens.
+
+    Returns:
+        The text with valid mention tokens removed; other text is untouched.
+    """
+    return _AT_TOKEN_RE.sub(
+        lambda match: (
+            "" if _parse_at_token(match.group(0)) is not None else match.group(0)
+        ),
+        text,
+    )
 
 
 @register(
@@ -158,7 +208,6 @@ class ToolReplyPlugin(Star):
         self,
         event: AstrMessageEvent,
         text: str,
-        at_uids: list[str] | None = None,
         quote_id: str | None = None,
         leading_uids: list[str] | None = None,
     ) -> MessageChain:
@@ -166,8 +215,7 @@ class ToolReplyPlugin(Star):
 
         Args:
             event: Message event of the current request.
-            text: Plain reply text for this bubble.
-            at_uids: UIDs that `@{N}` / `{N}` placeholders in `text` refer to.
+            text: Plain reply text for this bubble; `@{"At": "UID"}` becomes a mention.
             quote_id: Message ID to quote on this bubble, or None for no quote.
             leading_uids: UIDs mentioned at the top of this bubble, each on its
                 own line before the text.
@@ -177,12 +225,13 @@ class ToolReplyPlugin(Star):
         """
         parts: list = []
         cursor = 0
-        for match in _AT_PLACEHOLDER_RE.finditer(text):
+        for match in _AT_TOKEN_RE.finditer(text):
+            uid = _parse_at_token(match.group(0))
+            if uid is None:
+                continue
             if match.start() > cursor:
                 parts.append(Plain(text[cursor : match.start()]))
-            index = int(match.group(1))
-            if at_uids and index < len(at_uids):
-                parts.append(At(qq=at_uids[index]))
+            parts.append(At(qq=uid))
             cursor = match.end()
         if cursor < len(text):
             parts.append(Plain(text[cursor:]))
@@ -202,15 +251,14 @@ class ToolReplyPlugin(Star):
         self,
         event: AstrMessageEvent,
         messages: list[str] | str,
-        at_uids: list[str] | None = None,
         quote_message_id: str | None = None,
     ) -> str:
         """Send reply messages to the current chat.
 
         Args:
             event: Message event of the current request.
-            messages: Reply texts, one message bubble per item.
-            at_uids: UIDs to @mention; place them with `@{N}` / `{N}` in a message.
+            messages: Reply texts, one message bubble per item; write
+                `@{"At": "UID"}` in the text to @mention a user at that spot.
             quote_message_id: Default message ID to quote when auto-quote
                 (reply_with_quote) is enabled; a per-item quote in `messages` takes
                 precedence. Each message may quote a different message; nothing is
@@ -236,31 +284,24 @@ class ToolReplyPlugin(Star):
             return "No content was sent: the messages list was empty."
         texts = [text for text, _ in parsed]
 
-        # Explicit UIDs and the automatic @ sender work together: the model's
-        # mentions are placed inline, and the sender is still mentioned at the top
-        # of the first bubble. Duplicates are dropped so the same user is not @'d
-        # twice.
+        # Mentions come from the text itself (`@{"At": "UID"}`). The automatic @
+        # sender still happens at the top of the first bubble, unless the sender is
+        # already mentioned by the text (then do not @ twice).
+        mentioned = {
+            uid
+            for text in texts
+            for match in _AT_TOKEN_RE.finditer(text)
+            if (uid := _parse_at_token(match.group(0))) is not None
+        }
         unplaced: list[str] = []
-        explicit = [str(uid).strip() for uid in at_uids or [] if str(uid).strip()]
         auto_mention = (
             event.get_message_type() != MessageType.FRIEND_MESSAGE
             and self._tri_state("reply_with_mention", event, "reply_with_mention")
         )
         if auto_mention:
             sender = str(event.get_sender_id())
-            if sender not in explicit:
+            if sender not in mentioned:
                 unplaced.append(sender)
-
-        uids = explicit
-        # A UID placed by a bubble placeholder is not repeated; the remaining
-        # explicit UIDs are mentioned once at the top of the first bubble.
-        placed: set[int] = set()
-        for text in texts:
-            for match in _AT_PLACEHOLDER_RE.finditer(text):
-                index = int(match.group(1))
-                if index < len(uids):
-                    placed.add(index)
-        unplaced = [uid for i, uid in enumerate(uids) if i not in placed] + unplaced
 
         # An explicit quote_message_id is controlled by allow_model_quote, not by
         # reply_with_quote: each message picks its own target (per-item hint, then
@@ -289,7 +330,6 @@ class ToolReplyPlugin(Star):
                 chain = self._build_chain(
                     event,
                     text,
-                    uids,
                     quote,
                     unplaced if index == 0 else None,
                 )
@@ -301,7 +341,7 @@ class ToolReplyPlugin(Star):
             delivered = event.get_extra(SENT_TEXTS_EXTRA, [])
             if isinstance(delivered, list):
                 # Record the visible text (without mention markers) for dedup.
-                delivered.append(_AT_PLACEHOLDER_RE.sub("", text).strip())
+                delivered.append(_strip_at_tokens(text).strip())
                 event.set_extra(SENT_TEXTS_EXTRA, delivered)
 
         event.set_extra(EXTRA_SENT_COUNT, event.get_extra(EXTRA_SENT_COUNT, 0) + sent)

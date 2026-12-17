@@ -23,8 +23,8 @@ def build_tools() -> list[FunctionTool]:
             description=(
                 "Send reply text to the user. Every user-visible answer must go "
                 "through this tool; text output directly is discarded. One item per "
-                "message bubble. Use at_uids to @mention users and quote_message_id "
-                "to quote a message."
+                'message bubble. Write @{"At": "UID"} in message text to '
+                "@mention a user there; use quote_message_id to quote a message."
             ),
             parameters={
                 "type": "object",
@@ -35,7 +35,8 @@ def build_tools() -> list[FunctionTool]:
                             "Reply messages to send, in order. Each item is either a "
                             "plain string, or an object {text, quote_message_id} where "
                             "quote_message_id lets that single message quote a "
-                            "different message."
+                            'different message. Write @{"At": "UID"} anywhere in a '
+                            "message to @mention that user at that spot."
                         ),
                         "items": {
                             "type": ["string", "object"],
@@ -46,17 +47,6 @@ def build_tools() -> list[FunctionTool]:
                             "required": ["text"],
                         },
                         "minItems": 1,
-                    },
-                    "at_uids": {
-                        "type": "array",
-                        "description": (
-                            "UIDs to @mention inline in the messages. Put @{N} or "
-                            "{N} (0-based index into this list) anywhere in a message "
-                            "to place that mention at that exact spot; a UID with no "
-                            "placeholder is mentioned at the start of the message. "
-                            "Works in group chats."
-                        ),
-                        "items": {"type": "string"},
                     },
                     "quote_message_id": {
                         "type": "string",
