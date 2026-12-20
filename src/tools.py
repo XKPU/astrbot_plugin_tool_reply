@@ -39,12 +39,17 @@ def build_tools() -> list[FunctionTool]:
                             "message to @mention that user at that spot."
                         ),
                         "items": {
-                            "type": ["string", "object"],
-                            "properties": {
-                                "text": {"type": "string"},
-                                "quote_message_id": {"type": "string"},
-                            },
-                            "required": ["text"],
+                            "anyOf": [
+                                {"type": "string"},
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "text": {"type": "string"},
+                                        "quote_message_id": {"type": "string"},
+                                    },
+                                    "required": ["text"],
+                                },
+                            ]
                         },
                         "minItems": 1,
                     },
