@@ -1,8 +1,8 @@
 # Changelog
 
-## [v1.2.1] - 2026-12-14
+## [v1.2.2] - 2026-12-20
 
-### 变更
-- `reply_to_user` 的 @ 语法改为正文内联 JSON 标记 `@{"At": "UID"}`：可直接在任意消息的句中任意位置 @ 该 UID，不再提供单独的 `at_uids` 参数；形状特殊，普通文本几乎不会误触发。与自动 @ 并存，正文已 @ 发送人时不重复 @。
+### 修复
+- `reply_to_user` 的 `messages` 项 JSON Schema 由 `type: ["string", "object"]`（同层带 `required: ["text"]`）改为 `anyOf`：字符串与对象分支分别声明，`required` 仅属于对象分支。Google 转换结果现为 `{"anyOf":[{"type":"string"},{"type":"object","required":["text"],"properties":{...}}]}`，不再产生「`type` 变为 `string` 却仍带 `required`」的非法声明。
 
-[v1.2.1]: https://github.com/XKPU/astrbot_plugin_tool_reply/compare/v1.2.0...v1.2.1
+[v1.2.2]: https://github.com/XKPU/astrbot_plugin_tool_reply/compare/v1.2.1...v1.2.2

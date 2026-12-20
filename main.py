@@ -44,7 +44,7 @@ from .src.prompt_clean import strip_core_prompt_sentences, strip_direct_output_p
 _AT_TOKEN_RE = re.compile(r"@\{[^{}\n]{1,200}\}")
 
 PLUGIN_NAME = "astrbot_plugin_tool_reply"
-PLUGIN_VERSION = "1.2.0"
+PLUGIN_VERSION = "1.2.2"
 
 
 def _parse_at_token(token: str) -> str | None:
