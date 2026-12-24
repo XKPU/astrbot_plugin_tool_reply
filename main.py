@@ -45,7 +45,7 @@ from .src.prompt_clean import strip_core_prompt_sentences, strip_direct_output_p
 _AT_TOKEN_RE = re.compile(r"@\{[^{}\n]{1,200}\}")
 
 PLUGIN_NAME = "astrbot_plugin_tool_reply"
-PLUGIN_VERSION = "1.2.2"
+PLUGIN_VERSION = "1.2.3"
 
 
 def _parse_at_token(token: str) -> str | None:
@@ -90,6 +90,26 @@ def _strip_at_tokens(text: str) -> str:
     return _AT_TOKEN_RE.sub(
         lambda match: (
             "" if _parse_at_token(match.group(0)) is not None else match.group(0)
+        ),
+        text,
+    )
+
+
+def _render_at_tokens(text: str) -> str:
+    """Replace every valid @{"At": "UID"} token with @UID.
+
+    Args:
+        text: Message text that may contain mention tokens.
+
+    Returns:
+        The text with valid mention tokens rendered as @UID; other text is
+        untouched.
+    """
+    return _AT_TOKEN_RE.sub(
+        lambda match: (
+            f"@{uid}"
+            if (uid := _parse_at_token(match.group(0))) is not None
+            else match.group(0)
         ),
         text,
     )
@@ -339,16 +359,15 @@ class ToolReplyPlugin(Star):
                 logger.error("Failed to send tool reply: %s", exc)
                 return f"Failed to send reply: {exc}"
             sent += 1
-            # Record the visible text (without mention markers) both for the
-            # built-in deduplication stage and for this turn's chat context.
-            visible = _strip_at_tokens(text).strip()
+            # The built-in deduplication stage compares plain text, so mentions
+            # are dropped there; the chat context keeps them readable as @UID.
             delivered = event.get_extra(SENT_TEXTS_EXTRA, [])
             if isinstance(delivered, list):
-                delivered.append(visible)
+                delivered.append(_strip_at_tokens(text).strip())
                 event.set_extra(SENT_TEXTS_EXTRA, delivered)
             recorded = event.get_extra(EXTRA_SENT_TEXTS, [])
             if isinstance(recorded, list):
-                recorded.append(visible)
+                recorded.append(_render_at_tokens(text).strip())
                 event.set_extra(EXTRA_SENT_TEXTS, recorded)
 
         event.set_extra(EXTRA_SENT_COUNT, event.get_extra(EXTRA_SENT_COUNT, 0) + sent)

@@ -76,6 +76,7 @@
    - 由于 AstrBot 不会把平台消息 ID 传给模型，另设开关「允许模型引用消息」（`allow_model_quote`，默认关）。开启时从消息历史取「最近 N 条非 BOT 消息」（N 由 `quote_recent_non_bot_count` 决定，默认 10）及「这些消息跨度区间内的全部 BOT 消息」（不限制条数），生成 `<message_ids>` 映射表（id / 时间 / 发送者 UID / 内容），以 `TextPart(...).mark_as_temp()` 作为用户消息的附加内容注入，模型据此填写 `quote_message_id`；该表不写入会话历史。关闭时不注入。
    - 组装完成后 `await event.send(...)`；同时维护 `_send_message_to_user_current_session_plain_texts` 供内置回复阶段去重。
 4. `@filter.on_decorating_result`（总开关关闭时直接返回）在发送前按策略 `event.clear_result()`。结果被清空后 `respond` 阶段因 `result is None` 直接返回，模型直出的文本不会发出。
+5. `@filter.on_agent_done` 在 AstrBot 提交会话历史前对齐上下文：移除本轮被丢弃的模型直出文本，并把工具已发送的文本（`@{"At": "UID"}` 记为 `@UID`）写入一条 assistant 消息；后续轮次只看到真正发出去的内容。
 
 ## 已知限制
 
