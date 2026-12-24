@@ -7,11 +7,11 @@ import json
 import re
 
 from astrbot.api import AstrBotConfig, FunctionTool, ToolSet, logger
-from astrbot.api.agents import TextPart
+from astrbot.api.agents import ContextWrapper, Message, TextPart
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.message_components import At, Plain, Reply
 from astrbot.api.platform import MessageType
-from astrbot.api.provider import ProviderRequest
+from astrbot.api.provider import LLMResponse, ProviderRequest
 from astrbot.api.star import Context, Star, register
 
 from .src import tools as tool_defs
@@ -24,6 +24,7 @@ from .src.constants import (
     DEFAULT_SUPPRESS_POLICY,
     DEFAULT_SYSTEM_PROMPT,
     EXTRA_SENT_COUNT,
+    EXTRA_SENT_TEXTS,
     FOLLOW_ASTRBOT,
     POLICY_AFTER_TOOL,
     POLICY_NEVER,
@@ -44,7 +45,7 @@ from .src.prompt_clean import strip_core_prompt_sentences, strip_direct_output_p
 _AT_TOKEN_RE = re.compile(r"@\{[^{}\n]{1,200}\}")
 
 PLUGIN_NAME = "astrbot_plugin_tool_reply"
-PLUGIN_VERSION = "1.2.2"
+PLUGIN_VERSION = "1.2.3"
 
 
 def _parse_at_token(token: str) -> str | None:
@@ -89,6 +90,26 @@ def _strip_at_tokens(text: str) -> str:
     return _AT_TOKEN_RE.sub(
         lambda match: (
             "" if _parse_at_token(match.group(0)) is not None else match.group(0)
+        ),
+        text,
+    )
+
+
+def _render_at_tokens(text: str) -> str:
+    """Replace every valid @{"At": "UID"} token with @UID.
+
+    Args:
+        text: Message text that may contain mention tokens.
+
+    Returns:
+        The text with valid mention tokens rendered as @UID; other text is
+        untouched.
+    """
+    return _AT_TOKEN_RE.sub(
+        lambda match: (
+            f"@{uid}"
+            if (uid := _parse_at_token(match.group(0))) is not None
+            else match.group(0)
         ),
         text,
     )
@@ -338,11 +359,16 @@ class ToolReplyPlugin(Star):
                 logger.error("Failed to send tool reply: %s", exc)
                 return f"Failed to send reply: {exc}"
             sent += 1
+            # The built-in deduplication stage compares plain text, so mentions
+            # are dropped there; the chat context keeps them readable as @UID.
             delivered = event.get_extra(SENT_TEXTS_EXTRA, [])
             if isinstance(delivered, list):
-                # Record the visible text (without mention markers) for dedup.
                 delivered.append(_strip_at_tokens(text).strip())
                 event.set_extra(SENT_TEXTS_EXTRA, delivered)
+            recorded = event.get_extra(EXTRA_SENT_TEXTS, [])
+            if isinstance(recorded, list):
+                recorded.append(_render_at_tokens(text).strip())
+                event.set_extra(EXTRA_SENT_TEXTS, recorded)
 
         event.set_extra(EXTRA_SENT_COUNT, event.get_extra(EXTRA_SENT_COUNT, 0) + sent)
         if self.config.get("log_tool_call", False):
@@ -508,6 +534,53 @@ class ToolReplyPlugin(Star):
             lines.append(f"| {record.id} | {stamp} | {uid} | {content} |")
         lines.append("</message_ids>")
         return "\n".join(lines)
+
+    @filter.on_agent_done(priority=1)
+    async def on_agent_done(
+        self,
+        event: AstrMessageEvent,
+        run_context: ContextWrapper,
+        response: LLMResponse | None,
+    ) -> None:
+        """Keep the chat context identical to what the user received.
+
+        The decorating stage drops the model's direct output, so that message
+        must not reach later turns either. The texts actually delivered by the
+        tool replace it. AstrBot commits these working messages right after this
+        hook, so the rewrite is what the conversation stores.
+
+        Args:
+            event: Message event of the current request.
+            run_context: Working messages that become the stored conversation.
+            response: Final model response; unused because the tool sent the reply.
+        """
+        if not self._enabled() or self._policy() == POLICY_NEVER:
+            return
+        # A cancelled or failed run appends its own interruption notice, which
+        # is part of the record and must stay in the context.
+        if run_context.run_end_reason in ("cancelled", "error"):
+            return
+        sent = event.get_extra(EXTRA_SENT_TEXTS, [])
+        texts = [
+            text
+            for text in (sent if isinstance(sent, list) else [])
+            if isinstance(text, str) and text.strip()
+        ]
+        if not texts:
+            return
+
+        messages = run_context.messages
+        last = messages[-1] if messages else None
+        removed = last is not None and last.role == "assistant" and not last.tool_calls
+        if removed:
+            messages.pop()
+        messages.append(Message(role="assistant", content="\n".join(texts)))
+        if self.config.get("log_tool_call", False):
+            logger.info(
+                "Stored %s tool reply(s) in context; dropped direct output removed: %s",
+                len(texts),
+                removed,
+            )
 
     @filter.on_decorating_result()
     async def on_decorating_result(self, event: AstrMessageEvent):

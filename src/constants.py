@@ -5,6 +5,11 @@ REPLY_TOOL_NAME = "reply_to_user"
 # Event extra holding how many replies the tool already delivered.
 EXTRA_SENT_COUNT = "_tool_reply_sent_count"
 
+# Event extra holding the texts this plugin delivered, in send order. It stays
+# separate from the shared extra because AstrBot also records its own sends
+# there, and only tool-sent texts may replace the dropped direct output.
+EXTRA_SENT_TEXTS = "_tool_reply_sent_texts"
+
 # Event extra that the built-in respond stage uses for duplicate detection.
 SENT_TEXTS_EXTRA = "_send_message_to_user_current_session_plain_texts"
 
