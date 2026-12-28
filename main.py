@@ -611,7 +611,13 @@ class ToolReplyPlugin(Star):
             return
         if event.get_extra(REMINDER_TURN_EXTRA):
             return
-        if event.get_extra(EXTRA_SENT_COUNT, 0) or event.get_extra(SILENT_REASON_EXTRA):
+        # Any tool that already delivered something this turn counts as a reply,
+        # including the core send tool and other plugins' tools.
+        if (
+            event.get_extra(EXTRA_SENT_COUNT, 0)
+            or event.get_extra(SILENT_REASON_EXTRA)
+            or event.get_extra(SENT_TEXTS_EXTRA)
+        ):
             return
 
         run_context = event.get_extra(RUN_CONTEXT_EXTRA)
