@@ -13,6 +13,8 @@ from astrbot.api.message_components import At, Plain, Reply
 from astrbot.api.platform import MessageType
 from astrbot.api.provider import LLMResponse, ProviderRequest
 from astrbot.api.star import Context, Star, register
+from astrbot.core.agent_wakeup import wake_main_agent
+from astrbot.core.platform.agent_wakeup_event import AgentWakeupEvent
 
 from .src import tools as tool_defs
 from .src.constants import (
@@ -27,11 +29,17 @@ from .src.constants import (
     EXTRA_SENT_TEXTS,
     FOLLOW_ASTRBOT,
     POLICY_AFTER_TOOL,
+    POLICY_ALWAYS,
     POLICY_NEVER,
     POLICY_VALUES,
     RECENT_NON_BOT_COUNT_CONFIG,
+    REMIND_WITHOUT_TOOL_CONFIG,
+    REMINDER_PROMPT,
     REPLY_TOOL_NAME,
     SENT_TEXTS_EXTRA,
+    SILENT_REASON_EXTRA,
+    SILENT_TOOL_NAME,
+    SILENT_TURN_EXTRA,
     TRI_STATE_VALUES,
 )
 from .src.prompt_clean import strip_core_prompt_sentences, strip_direct_output_prompts
@@ -45,7 +53,7 @@ from .src.prompt_clean import strip_core_prompt_sentences, strip_direct_output_p
 _AT_TOKEN_RE = re.compile(r"@\{[^{}\n]{1,200}\}")
 
 PLUGIN_NAME = "astrbot_plugin_tool_reply"
-PLUGIN_VERSION = "1.2.3"
+PLUGIN_VERSION = "1.2.4"
 
 
 def _parse_at_token(token: str) -> str | None:
@@ -126,6 +134,7 @@ class ToolReplyPlugin(Star):
         super().__init__(context)
         self.config = config or {}
         self._tool = None
+        self._silent_tool = None
 
     def _enabled(self) -> bool:
         """Return whether the master switch keeps the plugin active."""
@@ -134,7 +143,9 @@ class ToolReplyPlugin(Star):
     async def initialize(self) -> None:
         manager = self.context.get_llm_tool_manager()
         manager.remove_func(REPLY_TOOL_NAME)
+        manager.remove_func(SILENT_TOOL_NAME)
         self._tool = None
+        self._silent_tool = None
         if not self._enabled():
             logger.info("Tool reply is disabled by the master switch; skipped.")
             return
@@ -143,13 +154,18 @@ class ToolReplyPlugin(Star):
         for tool in tools:
             if tool.name == REPLY_TOOL_NAME:
                 tool.handler = self.reply_to_user
-        self._tool = tools[0]
+                self._tool = tool
+            elif tool.name == SILENT_TOOL_NAME:
+                tool.handler = self.stay_silent
+                self._silent_tool = tool
 
         self.context.add_llm_tools(*tools)
-        logger.info("Registered tool reply tool: %s", REPLY_TOOL_NAME)
+        logger.info("Registered tools: %s, %s", REPLY_TOOL_NAME, SILENT_TOOL_NAME)
 
     async def terminate(self) -> None:
-        self.context.get_llm_tool_manager().remove_func(REPLY_TOOL_NAME)
+        manager = self.context.get_llm_tool_manager()
+        manager.remove_func(REPLY_TOOL_NAME)
+        manager.remove_func(SILENT_TOOL_NAME)
 
     def _policy(self) -> str:
         """Return the configured policy for direct model output."""
@@ -379,6 +395,20 @@ class ToolReplyPlugin(Star):
             )
         return f"Sent {sent} message(s) to the user."
 
+    async def stay_silent(self, event: AstrMessageEvent, reason: str) -> None:
+        """End this turn without sending anything to the user.
+
+        Args:
+            event: Message event of the current request.
+            reason: Why nothing is sent; stored as this turn's assistant message.
+
+        Returns:
+            None so the agent loop ends without another model request.
+        """
+        event.set_extra(SILENT_REASON_EXTRA, str(reason).strip())
+        event.set_extra(SILENT_TURN_EXTRA, True)
+        return None
+
     @filter.on_llm_request()
     async def on_llm_request(self, event: AstrMessageEvent, req: ProviderRequest):
         """Prepare the request so replies can only leave through the tool."""
@@ -427,6 +457,11 @@ class ToolReplyPlugin(Star):
                 req.func_tool = ToolSet(tools=[self._tool])
             elif req.func_tool.get_tool(REPLY_TOOL_NAME) is None:
                 req.func_tool.add_tool(self._tool)
+        if self._silent_tool is not None:
+            if req.func_tool is None:
+                req.func_tool = ToolSet(tools=[self._silent_tool])
+            elif req.func_tool.get_tool(SILENT_TOOL_NAME) is None:
+                req.func_tool.add_tool(self._silent_tool)
 
         if patterns and req.func_tool is not None and req.func_tool.tools:
             req.func_tool = self._clean_tool_descriptions(req.func_tool, patterns)
@@ -542,50 +577,98 @@ class ToolReplyPlugin(Star):
         run_context: ContextWrapper,
         response: LLMResponse | None,
     ) -> None:
-        """Keep the chat context identical to what the user received.
+        """Write what the tools received into the turn's chat context.
 
-        The decorating stage drops the model's direct output, so that message
-        must not reach later turns either. The texts actually delivered by the
-        tool replace it. AstrBot commits these working messages right after this
-        hook, so the rewrite is what the conversation stores.
+        `reply_to_user` content and the `stay_silent` reason are the record of
+        this turn: they replace the model's direct output whenever that output is
+        dropped, and join it when the drop rule keeps it. AstrBot commits these
+        working messages right after this hook, so the rewrite is what the
+        conversation stores.
 
         Args:
             event: Message event of the current request.
             run_context: Working messages that become the stored conversation.
-            response: Final model response; unused because the tool sent the reply.
+            response: Final model response; unused because the tools carry the reply.
         """
-        if not self._enabled() or self._policy() == POLICY_NEVER:
+        if not self._enabled():
             return
         # A cancelled or failed run appends its own interruption notice, which
         # is part of the record and must stay in the context.
         if run_context.run_end_reason in ("cancelled", "error"):
             return
+
         sent = event.get_extra(EXTRA_SENT_TEXTS, [])
         texts = [
             text
             for text in (sent if isinstance(sent, list) else [])
             if isinstance(text, str) and text.strip()
         ]
-        if not texts:
-            return
+        silent = str(event.get_extra(SILENT_REASON_EXTRA) or "").strip()
+        # Either tool counts as a tool reply for the drop rule. Delivered texts
+        # win over a reason because the user really received those messages.
+        recorded = "\n".join(texts) if texts else silent
+        policy = self._policy()
+        drops_direct = (
+            bool(silent)
+            or policy == POLICY_ALWAYS
+            or (policy == POLICY_AFTER_TOOL and bool(recorded))
+        )
 
         messages = run_context.messages
+        removed = False
         last = messages[-1] if messages else None
-        removed = last is not None and last.role == "assistant" and not last.tool_calls
-        if removed:
-            messages.pop()
-        messages.append(Message(role="assistant", content="\n".join(texts)))
+        if drops_direct and last is not None:
+            if last.role == "assistant" and not last.tool_calls:
+                messages.pop()
+                removed = True
+        if recorded:
+            messages.append(Message(role="assistant", content=recorded))
         if self.config.get("log_tool_call", False):
             logger.info(
-                "Stored %s tool reply(s) in context; dropped direct output removed: %s",
-                len(texts),
+                "Context rewrite: recorded=%s, dropped direct output=%s",
+                bool(recorded),
                 removed,
             )
+
+        if not recorded:
+            await self._remind_without_tool(event)
+
+    async def _remind_without_tool(self, event: AstrMessageEvent) -> None:
+        """Ask the model again when its turn used neither tool.
+
+        The reminder is a programmatic user turn for the same conversation, sent
+        once per incoming turn: wakeup turns never remind again.
+
+        Args:
+            event: Message event of the finished turn.
+        """
+        if not self.config.get(REMIND_WITHOUT_TOOL_CONFIG, True):
+            return
+        # Only a turn that drops every direct output leaves the user with nothing.
+        if self._policy() != POLICY_ALWAYS:
+            return
+        if isinstance(event, AgentWakeupEvent):
+            return
+        try:
+            await wake_main_agent(
+                self.context,
+                umo=event.unified_msg_origin,
+                user_prompt=REMINDER_PROMPT,
+                source="plugin",
+                source_id=PLUGIN_NAME,
+                role=str(getattr(event, "role", "member") or "member"),
+                source_event=event,
+            )
+        except Exception as exc:  # noqa: BLE001 - a reminder must not break the turn
+            logger.warning("Failed to queue the tool reminder turn: %s", exc)
 
     @filter.on_decorating_result()
     async def on_decorating_result(self, event: AstrMessageEvent):
         """Drop the model text that was not delivered through the tool."""
         if not self._enabled():
+            return
+        if event.get_extra(SILENT_TURN_EXTRA):
+            event.clear_result()
             return
 
         policy = self._policy()
@@ -602,3 +685,14 @@ class ToolReplyPlugin(Star):
         if self.config.get("log_tool_call", False):
             logger.info("Suppressed direct model output: %s", result.get_plain_text())
         event.clear_result()
+
+    @filter.on_using_llm_tool()
+    async def on_using_llm_tool(
+        self,
+        event: AstrMessageEvent,
+        tool: FunctionTool,
+        tool_args: dict | None,
+    ) -> None:
+        """Flag a silent turn before its tool runs so later output is dropped."""
+        if tool.name == SILENT_TOOL_NAME:
+            event.set_extra(SILENT_TURN_EXTRA, True)
