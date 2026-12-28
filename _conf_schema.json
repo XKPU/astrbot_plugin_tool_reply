@@ -50,10 +50,10 @@
     "hint": "在每次请求追加一段提示词，要求模型通过 reply_to_user 工具输出回复、通过 stay_silent 记录不回复的原因。"
   },
   "custom_system_prompt": {
-    "description": "自定义提示词",
+    "description": "注入提示词",
     "type": "text",
-    "default": "",
-    "hint": "留空时使用内置提示词；填写后完全替换内置提示词。"
+    "default": "[Reply delivery rule]\nCall the `reply_to_user` tool for every user-visible reply; any text written without calling it is discarded before it reaches the user.\nWhen this turn needs no answer, call `stay_silent` with the reason so the silence is recorded in the chat context; ending a turn without either tool is not a valid outcome.\nYou can split longer answers into multiple calls. After a call succeeds, do not repeat the same content in your final text.",
+    "hint": "这段内容会追加到每次请求的 System Prompt 末尾，默认已填入内置提示词，可直接在这里修改；清空后回退为内置提示词；关闭「注入系统提示词」开关时整段不注入。"
   },
   "reply_with_mention": {
     "description": "回复时 @ 发送人",

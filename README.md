@@ -54,7 +54,7 @@
 | `suppress_policy` | 选项 | `always_suppress` | 直接输出的处理策略：`always_suppress` 始终丢弃 `LLM_RESULT`（模型不调用工具即可不回复）；`suppress_after_tool` 仅在本轮已通过工具发送后丢弃；`never_suppress` 不处理 |
 | `clean_direct_output_prompt` | 开关 | 开启 | 是否按句子清洗核心提示词块与核心工具描述中「直接输出」「必须输出文本」类提示词；「不得返回空回复」类清洗由「允许空输出」控制，不受此项影响 |
 | `inject_system_prompt` | 开关 | 开启 | 是否追加要求模型使用工具的提示词 |
-| `custom_system_prompt` | 文本 | 空 | 留空使用内置提示词，填写后完全替换 |
+| `custom_system_prompt` | 文本 | 内置提示词 | 注入提示词的内容，默认已填入内置提示词，可直接修改；清空后回退为内置提示词 |
 | `reply_with_mention` | 三态 | 跟随 | 回复时 @ 发送人：跟随 AstrBot 配置 / 开 / 关 |
 | `reply_with_quote` | 三态 | 跟随 | 回复时引用发送人消息：跟随 AstrBot 配置 / 开 / 关 |
 | `log_tool_call` | 开关 | 关闭 | 记录工具调用、拦截日志以及清洗掉的句子，便于排查模型是否绕过工具、清洗是否误伤 |
