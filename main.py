@@ -13,8 +13,8 @@ from astrbot.api.message_components import At, Plain, Reply
 from astrbot.api.platform import MessageType
 from astrbot.api.provider import LLMResponse, ProviderRequest
 from astrbot.api.star import Context, Star, register
-from astrbot.core.agent_wakeup import wake_main_agent
-from astrbot.core.platform.agent_wakeup_event import AgentWakeupEvent
+from astrbot.core.agent.input import PlainInput
+from astrbot.core.agent.runtime import AgentInput, AgentPermissions
 
 from .src import tools as tool_defs
 from .src.constants import (
@@ -35,7 +35,9 @@ from .src.constants import (
     RECENT_NON_BOT_COUNT_CONFIG,
     REMIND_WITHOUT_TOOL_CONFIG,
     REMINDER_PROMPT,
+    REMINDER_TURN_EXTRA,
     REPLY_TOOL_NAME,
+    RUN_CONTEXT_EXTRA,
     SENT_TEXTS_EXTRA,
     SILENT_REASON_EXTRA,
     SILENT_TOOL_NAME,
@@ -53,7 +55,7 @@ from .src.prompt_clean import strip_core_prompt_sentences, strip_direct_output_p
 _AT_TOKEN_RE = re.compile(r"@\{[^{}\n]{1,200}\}")
 
 PLUGIN_NAME = "astrbot_plugin_tool_reply"
-PLUGIN_VERSION = "1.2.5"
+PLUGIN_VERSION = "1.2.6"
 
 
 def _parse_at_token(token: str) -> str | None:
@@ -570,6 +572,75 @@ class ToolReplyPlugin(Star):
         lines.append("</message_ids>")
         return "\n".join(lines)
 
+    @filter.on_agent_begin()
+    async def on_agent_begin(
+        self, event: AstrMessageEvent, run_context: ContextWrapper
+    ) -> None:
+        """Expose this turn's working context to the retry hook.
+
+        Args:
+            event: Message event of the current request.
+            run_context: Working messages of the running turn.
+        """
+        if self._enabled():
+            event.set_extra(RUN_CONTEXT_EXTRA, run_context)
+
+    @filter.on_llm_response()
+    async def on_llm_response(
+        self, event: AstrMessageEvent, response: LLMResponse
+    ) -> None:
+        """Ask the model again inside this turn when it used neither tool.
+
+        A response without tool calls normally ends the turn, and its text is
+        dropped. Steering the running turn with the reminder prompt asks again
+        without delivering a user message or creating a new event for other
+        plugins to process.
+
+        Args:
+            event: Message event of the current request.
+            response: Model response that would otherwise end the turn.
+        """
+        if not self._enabled():
+            return
+        if not self.config.get(REMIND_WITHOUT_TOOL_CONFIG, True):
+            return
+        # Only a turn that drops every direct output leaves the user with nothing.
+        if self._policy() != POLICY_ALWAYS:
+            return
+        if response.role != "assistant" or response.tools_call_name:
+            return
+        if event.get_extra(REMINDER_TURN_EXTRA):
+            return
+        # Any tool that already delivered something this turn counts as a reply,
+        # including the core send tool and other plugins' tools.
+        if (
+            event.get_extra(EXTRA_SENT_COUNT, 0)
+            or event.get_extra(SILENT_REASON_EXTRA)
+            or event.get_extra(SENT_TEXTS_EXTRA)
+        ):
+            return
+
+        run_context = event.get_extra(RUN_CONTEXT_EXTRA)
+        turn = getattr(getattr(run_context, "context", None), "_output_turn", None)
+        if turn is None:
+            return
+        receipt = turn.steer(
+            AgentInput(
+                event=event,
+                permissions=AgentPermissions.from_event(event),
+                content=[PlainInput(text=REMINDER_PROMPT)],
+                send_to_user=bool(getattr(run_context.context, "send_to_user", True)),
+            )
+        )
+        if receipt is None:
+            return
+        event.set_extra(REMINDER_TURN_EXTRA, True)
+        # This text never reached the user, so it must not be stored either.
+        messages = run_context.messages
+        last = messages[-1] if messages else None
+        if last is not None and last.role == "assistant" and not last.tool_calls:
+            last._no_save = True
+
     @filter.on_agent_done(priority=1)
     async def on_agent_done(
         self,
@@ -623,44 +694,22 @@ class ToolReplyPlugin(Star):
                 removed = True
         if recorded:
             messages.append(Message(role="assistant", content=recorded))
+        if event.get_extra(REMINDER_TURN_EXTRA):
+            # The retry prompt is a transient nudge, not user input.
+            for message in messages:
+                if message.role != "user" or not isinstance(message.content, list):
+                    continue
+                if any(
+                    isinstance(part, TextPart) and REMINDER_PROMPT in (part.text or "")
+                    for part in message.content
+                ):
+                    message._no_save = True
         if self.config.get("log_tool_call", False):
             logger.info(
                 "Context rewrite: recorded=%s, dropped direct output=%s",
                 bool(recorded),
                 removed,
             )
-
-        if not recorded:
-            await self._remind_without_tool(event)
-
-    async def _remind_without_tool(self, event: AstrMessageEvent) -> None:
-        """Ask the model again when its turn used neither tool.
-
-        The reminder is a programmatic user turn for the same conversation, sent
-        once per incoming turn: wakeup turns never remind again.
-
-        Args:
-            event: Message event of the finished turn.
-        """
-        if not self.config.get(REMIND_WITHOUT_TOOL_CONFIG, True):
-            return
-        # Only a turn that drops every direct output leaves the user with nothing.
-        if self._policy() != POLICY_ALWAYS:
-            return
-        if isinstance(event, AgentWakeupEvent):
-            return
-        try:
-            await wake_main_agent(
-                self.context,
-                umo=event.unified_msg_origin,
-                user_prompt=REMINDER_PROMPT,
-                source="plugin",
-                source_id=PLUGIN_NAME,
-                role=str(getattr(event, "role", "member") or "member"),
-                source_event=event,
-            )
-        except Exception as exc:  # noqa: BLE001 - a reminder must not break the turn
-            logger.warning("Failed to queue the tool reminder turn: %s", exc)
 
     @filter.on_decorating_result()
     async def on_decorating_result(self, event: AstrMessageEvent):
