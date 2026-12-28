@@ -29,7 +29,13 @@
     "default": "always_suppress",
     "options": ["always_suppress", "suppress_after_tool", "never_suppress"],
     "labels": ["始终丢弃", "工具已回复时丢弃", "从不丢弃"],
-    "hint": "是否丢弃模型输出，即是否返回模型的文本输出，丢弃即不返回模型本身的输出，只返回工具的输出。选「始终丢弃」时模型不调用工具即可完全不回复。"
+    "hint": "是否丢弃模型输出，即是否返回模型的文本输出，丢弃即不返回模型本身的输出，只返回工具的输出。调用 reply_to_user 或 stay_silent 任一工具都算作已使用工具回复。选「始终丢弃」时模型不调用工具即可完全不回复。"
+  },
+  "remind_without_tool": {
+    "description": "未使用工具时提醒模型",
+    "type": "bool",
+    "default": true,
+    "hint": "仅在「直接输出的处理策略」为「始终丢弃」时生效。模型结束本轮且既没有调用 reply_to_user 也没有调用 stay_silent 时，插件会向同一会话再发一条英文提示，要求模型必须使用这两个工具之一；每次用户消息最多提醒一次。"
   },
   "clean_direct_output_prompt": {
     "description": "清洗直出提示词",
@@ -41,7 +47,7 @@
     "description": "注入系统提示词",
     "type": "bool",
     "default": true,
-    "hint": "在每次请求追加一段提示词，要求模型必须通过 reply_to_user 工具输出回复。"
+    "hint": "在每次请求追加一段提示词，要求模型通过 reply_to_user 工具输出回复、通过 stay_silent 记录不回复的原因。"
   },
   "custom_system_prompt": {
     "description": "自定义提示词",

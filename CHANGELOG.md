@@ -1,16 +1,14 @@
 # Changelog
 
-## [v1.2.3] - 2026-12-24
+## [v1.2.4] - 2026-12-28
 
 ### 新增
-- 会话上下文与用户实际收到的一致：`@filter.on_agent_done` 在 AstrBot 提交会话历史前移除被直接输出拦截丢弃的模型文本，并把本轮工具已发送的文本写入一条 assistant 消息；后续轮次只看到真正发出去的内容，已发送的回复也不会因为工具调用而从上下文缺失。
-- 上下文中的 @ 记录为 `@UID`：工具发送文本写入上下文时，`@{"At": "UID"}` 渲染为 `@UID`，保留被 @ 的对象；内置去重列表仍按纯文本记录（去除 @ 标记），与 AstrBot 自身判定保持一致。
+- 新增 `stay_silent` 工具：本轮不需要回复时调用并填写 `reason`，本轮的模型直出文本会被拦截，`reason` 作为这条 assistant 消息写入上下文，后续轮次知道本轮为什么没有回复。
+- 新增配置项「未使用工具时提醒模型」（`remind_without_tool`，默认开启）：仅在「直接输出的处理策略」为「始终丢弃」时生效；模型结束本轮且既没有调用 `reply_to_user` 也没有调用 `stay_silent` 时，插件向同一会话再发一条英文提示，要求必须使用这两个工具之一，每条用户消息最多提醒一次。
 
-[v1.2.3]: https://github.com/XKPU/astrbot_plugin_tool_reply/compare/v1.2.2...v1.2.3
+### 变更
+- 内置提示词改为要求静默必须用 `stay_silent` 记录原因；不使用任一工具就结束回合不是合法结果。
+- 按「工具已回复时丢弃」判定是否丢弃直出文本时，调用 `reply_to_user` 或 `stay_silent` 任一工具都算作已使用工具回复。
+- 上下文写入规则统一：写入工具收到的内容（`reply_to_user` 的发送文本，或 `stay_silent` 的 `reason`）；直出文本未被丢弃时保留，并与工具内容一起写入；同一轮既发送又静默时以发送文本为准；取消或出错的回合不改写上下文。
 
-## [v1.2.2] - 2026-12-20
-
-### 修复
-- `reply_to_user` 的 `messages` 项 JSON Schema 由 `type: ["string", "object"]`（同层带 `required: ["text"]`）改为 `anyOf`：字符串与对象分支分别声明，`required` 仅属于对象分支。Google 转换结果现为 `{"anyOf":[{"type":"string"},{"type":"object","required":["text"],"properties":{...}}]}`，不再产生「`type` 变为 `string` 却仍带 `required`」的非法声明。
-
-[v1.2.2]: https://github.com/XKPU/astrbot_plugin_tool_reply/compare/v1.2.1...v1.2.2
+[v1.2.4]: https://github.com/XKPU/astrbot_plugin_tool_reply/compare/v1.2.3...v1.2.4

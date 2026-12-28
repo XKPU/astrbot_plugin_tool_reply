@@ -4,18 +4,22 @@ from __future__ import annotations
 
 from astrbot.api import FunctionTool
 
-from .constants import REPLY_TOOL_NAME
+from .constants import REPLY_TOOL_NAME, SILENT_TOOL_DESCRIPTION, SILENT_TOOL_NAME
 
 
 class ReplyToUserFunctionTool(FunctionTool):
     """Dedicated tool subclass so the handler is bound to this plugin."""
 
 
+class StaySilentFunctionTool(FunctionTool):
+    """Dedicated tool subclass so the handler is bound to this plugin."""
+
+
 def build_tools() -> list[FunctionTool]:
-    """Build the reply delivery tool.
+    """Build the reply delivery tool and the silent turn tool.
 
     Returns:
-        A list holding the single reply tool instance.
+        The reply tool followed by the silent turn tool.
     """
     return [
         ReplyToUserFunctionTool(
@@ -66,5 +70,22 @@ def build_tools() -> list[FunctionTool]:
                 },
                 "required": ["messages"],
             },
-        )
+        ),
+        StaySilentFunctionTool(
+            name=SILENT_TOOL_NAME,
+            description=SILENT_TOOL_DESCRIPTION,
+            parameters={
+                "type": "object",
+                "properties": {
+                    "reason": {
+                        "type": "string",
+                        "description": (
+                            "Why this turn stays silent; stored as the assistant "
+                            "message of this turn in the chat context."
+                        ),
+                    },
+                },
+                "required": ["reason"],
+            },
+        ),
     ]

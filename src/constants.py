@@ -2,6 +2,9 @@
 
 REPLY_TOOL_NAME = "reply_to_user"
 
+# Tool that ends a turn without sending anything to the user.
+SILENT_TOOL_NAME = "stay_silent"
+
 # Event extra holding how many replies the tool already delivered.
 EXTRA_SENT_COUNT = "_tool_reply_sent_count"
 
@@ -22,6 +25,9 @@ DEFAULT_SYSTEM_PROMPT = (
     "[Reply delivery rule]\n"
     f"Call the `{REPLY_TOOL_NAME}` tool for every user-visible reply; any text "
     "written without calling it is discarded before it reaches the user.\n"
+    f"When this turn needs no answer, call `{SILENT_TOOL_NAME}` with the reason so "
+    "the silence is recorded in the chat context; ending a turn without either tool "
+    "is not a valid outcome.\n"
     "You can split longer answers into multiple calls. After a call succeeds, do "
     "not repeat the same content in your final text."
 )
@@ -88,3 +94,25 @@ DEFAULT_EMPTY_OUTPUT_CLEAN_PATTERNS = (
 # Tri-state follow options for the At / quote reply settings.
 FOLLOW_ASTRBOT = "follow"
 TRI_STATE_VALUES = (FOLLOW_ASTRBOT, "on", "off")
+
+SILENT_TOOL_DESCRIPTION = (
+    "Call this tool to end the turn without sending anything to the user. Pass "
+    "the reason in `reason`; it becomes the assistant message of this turn in "
+    "the chat context, so later turns know why nothing was said. Do not call "
+    f"`{REPLY_TOOL_NAME}` in the same turn."
+)
+
+# Event extras written by the silent tool: the recorded reason and the flag
+# that drops every output emitted around the call.
+SILENT_REASON_EXTRA = "_silent_reply_reason"
+SILENT_TURN_EXTRA = "_silent_turn"
+
+# Config key and prompt for the single reminder turn sent to a model that ended
+# its turn without calling either tool.
+REMIND_WITHOUT_TOOL_CONFIG = "remind_without_tool"
+REMINDER_PROMPT = (
+    f"You must call `{REPLY_TOOL_NAME}` or `{SILENT_TOOL_NAME}`. "
+    f"Use `{REPLY_TOOL_NAME}` to send your answer to the user, or "
+    f"`{SILENT_TOOL_NAME}` with the reason when this turn needs no answer. "
+    "Text written directly is discarded."
+)
