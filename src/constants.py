@@ -107,8 +107,8 @@ SILENT_TOOL_DESCRIPTION = (
 SILENT_REASON_EXTRA = "_silent_reply_reason"
 SILENT_TURN_EXTRA = "_silent_turn"
 
-# Config key and prompt for the single reminder turn sent to a model that ended
-# its turn without calling either tool.
+# Config key and prompt for the single in-turn retry sent to a model that ended
+# its response without calling either tool.
 REMIND_WITHOUT_TOOL_CONFIG = "remind_without_tool"
 REMINDER_PROMPT = (
     f"You must call `{REPLY_TOOL_NAME}` or `{SILENT_TOOL_NAME}`. "
@@ -116,3 +116,8 @@ REMINDER_PROMPT = (
     f"`{SILENT_TOOL_NAME}` with the reason when this turn needs no answer. "
     "Text written directly is discarded."
 )
+
+# Event extras of the retry: the running turn's working context and whether the
+# retry prompt was already sent in this turn.
+RUN_CONTEXT_EXTRA = "_tool_reply_run_context"
+REMINDER_TURN_EXTRA = "_tool_reply_reminded"
